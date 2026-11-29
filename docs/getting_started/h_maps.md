@@ -116,11 +116,25 @@ print(attributes_lbs["det"][0])  # 016_000_XX_334_000
 The normalisation, the weights `list_weights`, the metadata and the attributes are the same as
 for the sotodlib reader above.
 
+!!! info "LiteBIRD: litebird_sim"
+    These files are produced by
+    [`make_h_maps`](https://litebird-sim.readthedocs.io/en/latest/h_maps.html) of
+    [litebird_sim](https://github.com/litebird/litebird_sim), whose documentation describes
+    their production and options. Choose the spins `n_m_couples` as in
+    [Which Spins to Produce](#which-spins-to-produce): the default, $(0,0), (2,0), (4,0)$, has
+    no $h_1, h_3$ for pointing offsets. The notebook
+    [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb)
+    runs the whole chain on a LiteBIRD scan: the $h$-maps, then the SMARTIES maps of a beam
+    convolution, compared with a $4\pi$ beam convolution of the time-ordered data.
+
 ## Producing $h$-maps
 
 - **TOAST / sotodlib**: the Simons Observatory simulation and mapmaking pipelines can accumulate
   the $h$-maps of each detector while scanning, written in the format above.
-- **litebird_sim**: the $h$-maps are produced by the [simulation framework of LiteBIRD](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb), in the format read by `read_lbs_h_maps`.
+- **litebird_sim**: the $h$-maps are produced by the simulation framework of LiteBIRD with
+  [`make_h_maps`](https://litebird-sim.readthedocs.io/en/latest/h_maps.html), in the format
+  read by `read_lbs_h_maps` (example:
+  [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb)).
 - **Planck**: the Planck polmoments are the $h$-maps of the Planck scan; the
   [smarties4planck](https://github.com/camilledemay/smarties4planck) package reads them and converts them to the SMARTIES conventions.
 
