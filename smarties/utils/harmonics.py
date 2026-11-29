@@ -201,7 +201,8 @@ def map2alm_anypix(
         # CAR pixelization expected
         if shape_car is not None:
             assert type(shape_car) == tuple
-            maps_to_pass = maps if maps.shape[:-2] == shape_car else maps.reshape(maps.shape[:-1]+shape_car)
+            # CAR maps given flattened (..., ny*nx) are reshaped to (..., ny, nx)
+            maps_to_pass = maps if maps.shape[-2:] == shape_car else maps.reshape(maps.shape[:-1]+shape_car)
         else:
             assert maps.ndim >= 2
             maps_to_pass = maps

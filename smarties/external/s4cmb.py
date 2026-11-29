@@ -523,7 +523,11 @@ def get_first_spin_derivative(
             lmax=lmax,
             shape_pixels_output=shape_pixels_output,
         )
-
+        if input_spin == 1:
+            # Spin-0 output: unlike the spin-s synthesis (s >= 1), the spin-0 synthesis does not include
+            # the minus sign of the healpy convention _s a_lm = -(grad_lm + i curl_lm) of grad_curl_alms
+            spin_lowered_maps = -spin_lowered_maps
+    
     return {
         input_spin + 1: spin_raised_maps[0] + 1j * spin_raised_maps[1],
         input_spin - 1: spin_lowered_maps[0] + 1j * spin_lowered_maps[1],
@@ -588,7 +592,9 @@ def get_second_spin_derivative(
         ]
     )
     if input_spin - 2 == 0:
-        spin_2_lowered_maps = alm2map_anypix(
+        # Spin-0 output: unlike the spin-s synthesis (s >= 1), the spin-0 synthesis does not include
+        # the minus sign of the healpy convention _s a_lm = -(grad_lm + i curl_lm) of grad_curl_alms
+        spin_2_lowered_maps = -alm2map_anypix(
             _gclm,
             map_output=map_output,
             shape_pixels_output=shape_pixels_output,
@@ -645,7 +651,9 @@ def get_second_spin_derivative(
         ]
     )
     if input_spin == 0:
-        spin_raised_lowered_maps = alm2map_anypix(
+        # Spin-0 output: unlike the spin-s synthesis (s >= 1), the spin-0 synthesis does not include
+        # the minus sign of the healpy convention _s a_lm = -(grad_lm + i curl_lm) of grad_curl_alms
+        spin_raised_lowered_maps = -alm2map_anypix(
             _gclm,
             map_output=map_output,
             shape_pixels_output=shape_pixels_output,
@@ -673,7 +681,9 @@ def get_second_spin_derivative(
         ]
     )
     if input_spin == 0:
-        spin_lowered_raised_maps = alm2map_anypix(
+         # Spin-0 output: unlike the spin-s synthesis (s >= 1), the spin-0 synthesis does not include
+        # the minus sign of the healpy convention _s a_lm = -(grad_lm + i curl_lm) of grad_curl_alms
+        spin_lowered_raised_maps = -alm2map_anypix(
             _gclm,
             map_output=map_output,
             shape_pixels_output=shape_pixels_output,
@@ -765,8 +775,8 @@ def get_second_spherical_derivatives_from_spin_derivatives(
     lmax: int,
     input_alm_to_use: np.ndarray = None,
     zbounds: tuple[float, float] = (-1.0, 1.0),
-    spherical_derivatives_dict: dict = dict(),
-    niter: int =10,
+    spherical_derivatives_dict: dict = None,
+    niter: int = 10,
 ) -> dict[str, np.ndarray | enmap.ndmap]:
     """
     Function to obtain the spherical derivatives from the spin derivatives.
@@ -805,7 +815,7 @@ def get_second_spherical_derivatives_from_spin_derivatives(
     Returns
     -------
     spherical_derivatives_dict : dict
-        The same dictionary spherical_derivatives_dict as the input,
+        The same dictionary spherical_derivatives_dict as the input (a new dictionary if None),
         but with additional keys for the second derivatives, containing the spherical derivatives with keys being:
         * 'theta_theta': second derivative with respect to theta
         * 'phi_phi': second derivative with respect to phi (including factor 1/sin^2(theta))
@@ -813,6 +823,10 @@ def get_second_spherical_derivatives_from_spin_derivatives(
         * 'phi': first derivative with respect to phi (including factor 1/sin(theta)) 
         * 'theta': first derivative with respect to theta
     """
+
+    # A new dictionary at each call: a default dict() would be shared by the calls, the first
+    # derivatives of a previous map being then reused
+    spherical_derivatives_dict = dict() if spherical_derivatives_dict is None else spherical_derivatives_dict
 
     if (
         "theta" not in spherical_derivatives_dict

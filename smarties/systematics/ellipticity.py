@@ -36,7 +36,8 @@ def _build_central_term_differential_ellipticity_BICEP(
     """
     Get the central term of the differential ellipticity maps for a given intensity sky map,
     defined by:
-    central_term = (d^2 I / d phi^2 - d^2 I / d theta^2) - i * (1/sin^2(theta) * dI/dphi - 2 * d^2 I / d theta d phi)
+    central_term = (1/sin^2(theta) d^2 I / d phi^2 - d^2 I / d theta^2) - i * (cot(theta)/sin(theta) dI/dphi - 2/sin(theta) d^2 I / d theta d phi)
+                 = -(eth_bar eth_bar I - cot(theta) eth_bar I)
 
     where the derivatives are computed from the spherical derivatives of the provided intensity sky map,
     and which is independent of the ellipticity parameters, and can be used to compute the differential ellipticity maps for any set of ellipticity parameters.
@@ -138,10 +139,10 @@ def _build_central_term_differential_ellipticity_BICEP(
         )
 
         central_term = take_box_function(
-            (
-                intensity_spin_2_derivatives[input_spin + 2]
+            -(
+                intensity_spin_2_derivatives[input_spin - 2]
                 - multiply_tan_theta_power(
-                    intensity_spin_1_derivatives[input_spin + 1],
+                    intensity_spin_1_derivatives[input_spin - 1],
                     power=-1,
                     shape_car=shape_car,
                 )
