@@ -177,7 +177,7 @@ def map2alm_anypix(
     of the input pixelization (either CAR or HEALPIX).
 
     Parameters
-    __________
+    ----------
     maps: np.ndarray | enmap.ndmap
         Pixel map from which the SHT coefficients will be computed, can be either 
         a CAR map (enmap.ndmap) or a HEALPIX map (np.ndarray).
@@ -201,7 +201,8 @@ def map2alm_anypix(
         # CAR pixelization expected
         if shape_car is not None:
             assert type(shape_car) == tuple
-            maps_to_pass = maps if maps.shape[:-2] == shape_car else maps.reshape(maps.shape[:-1]+shape_car)
+            # CAR maps given flattened (..., ny*nx) are reshaped to (..., ny, nx)
+            maps_to_pass = maps if maps.shape[-2:] == shape_car else maps.reshape(maps.shape[:-1]+shape_car)
         else:
             assert maps.ndim >= 2
             maps_to_pass = maps
@@ -235,7 +236,7 @@ def alm2map_anypix(
     of the expected output pixelization (either CAR or HEALPIX).
 
     Parameters
-    __________
+    ----------
     alms: np.ndarray
         Spherical harmonics coefficients from which the pixel map will be
         computed
