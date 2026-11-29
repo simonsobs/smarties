@@ -56,7 +56,7 @@ releases are tagged.
 
 ### Removed
 
-- `FrameworkSystematics.compute_total_maps_chunks`: use `FrameworkSystematicsChunks.compute_total_maps_chunks` ([migration](getting_started/mapmaking_chunks.md#migrating-from-frameworksystematicscompute_total_maps_chunks)).
+- `FrameworkSystematics.compute_total_maps_chunks`: use `FrameworkSystematicsChunks.compute_total_maps_chunks` (see [Mapmaking per chunk](getting_started/mapmaking_chunks.md)).
 - `optimize_computations` of `compute_total_maps`, `compute_spin_convolution` and `compute_total_maps_chunks`: the numba computations are always used.
 
 ### Fixed

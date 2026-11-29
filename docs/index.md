@@ -25,7 +25,7 @@ TOD operation ([Demay et al. 2026](https://arxiv.org/abs/2610.20231)). Template-
 
 📡 **Detector-wise interpolation.** On a given focal plane, one can provide $h$-maps coming from a subset of detectors, and these can be used to interpolate the missing ones over the full focal plane on-the-fly during the mapmaking stage ([Mapmaking per chunk](getting_started/mapmaking_chunks.md#detector-wise-interpolation)).
 
-🛰️**Simulation interfaces.** Interfaces are built to ingest the $h$-maps produced by TOAST / sotodlib and litebird_sim. 
+🛰️**Simulation interfaces.** Interfaces are built to ingest the $h$-maps produced by TOAST / sotodlib and litebird_sim. For LiteBIRD, see the [$h$-maps of litebird_sim](https://litebird-sim.readthedocs.io/en/latest/h_maps.html) and the notebook [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb).
 
 ## Getting Started
 

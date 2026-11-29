@@ -36,25 +36,21 @@ The easiest way to install and use `smarties` is the following
 
 The documentation (user guide, examples and API reference) is available at [https://smarties.readthedocs.io/en/latest/](https://smarties.readthedocs.io/en/latest/). 
 
-The files live in [`docs/`](docs/) and can be locally built with [Zensical](https://zensical.org):
+For LiteBIRD, the production of the $h$-maps with litebird_sim is documented at [https://litebird-sim.readthedocs.io/en/latest/h_maps.html](https://litebird-sim.readthedocs.io/en/latest/h_maps.html), and the notebook [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb) runs SMARTIES on them.
 
-```bash
-built with [Zensical](https://zensical.org):
+The files live in [`docs/`](docs/) and can be locally built with [Zensical](https://zensical.org):
 
 ```bash
 pip install --group docs   # pip >= 25.1
 zensical serve             # live preview at http://localhost:8000
 ```
 
-## Contact
-For any solicitation, please contact `magdy.morshed at fe.infn.it`.
-
 ## License
 This code is released under the MIT license, which can be found in the [LICENSE](LICENSE) file.
 
 
 ## Citation
-If you use `smarties`, please contact `magdy.morshed at fe.infn.it` and consider citing:
+If you use `smarties`, please consider citing:
 ```
 @unpublished{Morshed:2026,
     author = "The Simons Observatory Collaboration",

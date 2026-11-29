@@ -90,12 +90,16 @@ beamwidth = {0: np.outer(parameters[0], templates[0])}  # (n_det, npix)
 ## Differential Ellipticity
 
 An elliptical Gaussian beam leaks temperature into polarisation through a spin $\pm 2$
-signal
+signal, $S^{\mathrm{sys},d}_{-2}$ being the term in $e^{2i\psi_t}$ of the data:
 
 $$
-S^{\mathrm{sys},d}_{-2} = \frac{\sigma^2}{2}\,(p_d - i c_d)\,
-\big[\eth\eth I - \cot\theta\;\eth I\big],
+\begin{aligned}
+S^{\mathrm{sys},d}_{-2} &= \frac{\sigma^2}{2}\,(p_d - i c_d)
+\left[\frac{1}{\sin^2\theta}\partial^2_\phi - \partial^2_\theta
+- i\left(\frac{\cot\theta}{\sin\theta}\partial_\phi - \frac{2}{\sin\theta}\partial_\theta\partial_\phi\right)\right] I \\
+&= -\frac{\sigma^2}{2}\,(p_d - i c_d)\,\big[\bar\eth\bar\eth I - \cot\theta\;\bar\eth I\big],
 \qquad S^{\mathrm{sys},d}_{+2} = \overline{S^{\mathrm{sys},d}_{-2}},
+\end{aligned}
 $$
 
 where $(p, c)$ are the plus / cross ellipticities. The ellipticity can be given in any of the
@@ -157,11 +161,87 @@ for CAR maps, pass them through `spherical_derivatives`:
 | `"theta_theta"`, `"phi_phi"` | $\partial^2_\theta I$, $\frac{1}{\sin^2\theta}\partial^2_\phi I$ |
 | `"theta_phi"` | $\frac{1}{\sin\theta}\partial_\theta\partial_\phi I$ |
 
-[`read_spherical_derivatives_from_file`][smarties.io.read_spherical_derivatives_from_file]
-reads them from a FITS file with six maps: the map itself, then the five derivatives in the
-order of the table.
+### Computing the Derivatives Once
 
-For CAR maps, provide the derivatives through `spherical_derivatives`.
+[`get_all_spherical_derivatives_from_temperature_maps`][smarties.helpers.get_all_spherical_derivatives_from_temperature_maps]
+(in [`smarties.helpers`][smarties.helpers]) computes the five derivatives of the table from a
+full-sky temperature map, HEALPix (`np.ndarray`) or CAR (`enmap.ndmap`), with the same spin
+operators. The templates only depend on the sky: computing the derivatives once avoids a
+spherical harmonic transform of the temperature map for each template, and for each new set of
+detector parameters.
+
+```python
+from smarties import (
+    create_dict_template_beamwidth_leakage_map_BICEP,
+    create_dict_template_differential_ellipticity_BICEP,
+)
+from smarties.helpers import get_all_spherical_derivatives_from_temperature_maps
+
+derivatives = get_all_spherical_derivatives_from_temperature_maps(temperature, lmax=lmax)
+print(sorted(derivatives))  # ['phi', 'phi_phi', 'theta', 'theta_phi', 'theta_theta']
+
+_, pointing_templates = create_dict_template_pointing_BICEP(
+    temperature, delta_x, delta_y, lmax=lmax, spherical_derivatives=derivatives
+)
+_, beamwidth_templates = create_dict_template_beamwidth_leakage_map_BICEP(
+    temperature, delta_sigma=np.array([1e-5, -2e-5]), sigma_fwhm=60.0, lmax=lmax,
+    spherical_derivatives=derivatives,
+)
+_, ellipticity_templates = create_dict_template_differential_ellipticity_BICEP(
+    temperature, ellipticity, sigma_fwhm=60.0, lmax=lmax, spherical_derivatives=derivatives
+)
+assert np.allclose(pointing_templates[-1], templates[-1])  # as computed from the map
+```
+
+If the $a_{\ell m}$ of the temperature map are already known (healpy ordering, up to `lmax`),
+pass them as `input_alm_to_use` to skip the transform; `n_iter` sets the iterations of the
+HEALPix `map2alm` (10 by default). The example of
+[Mapmaking per chunk](mapmaking_chunks.md#systematics-from-templates) builds the pointing,
+beamwidth and ellipticity templates of a focal plane from a single call.
+
+To reuse the derivatives in later runs, write them to a file and read it with
+[`read_spherical_derivatives_from_file`][smarties.io.read_spherical_derivatives_from_file]:
+six maps, the temperature map, then the derivatives in the order `theta`, `phi`,
+`theta_theta`, `theta_phi`, `phi_phi`:
+
+```python
+from smarties.io import read_spherical_derivatives_from_file
+
+order = ["theta", "phi", "theta_theta", "theta_phi", "phi_phi"]
+hp.write_map(
+    "spherical_derivatives.fits", [temperature] + [np.ravel(derivatives[key]) for key in order],
+    dtype=np.float64, overwrite=True,
+)
+derivatives = read_spherical_derivatives_from_file("spherical_derivatives.fits")
+```
+
+### CAR Maps
+
+On CAR maps, the templates cannot compute the derivatives themselves: pass them through
+`spherical_derivatives`. Compute them on the full sky, then cut them to the region of the
+templates (the geometry of `mask`). Keep them as `enmap.ndmap` with the `wcs` of that region:
+
+```python
+from pixell import enmap
+
+shape_full, wcs_full = enmap.fullsky_geometry(res=np.deg2rad(1.0))
+temperature_car = enmap.rand_map(shape_full, wcs_full, cl[None, None], seed=3)
+derivatives_full = get_all_spherical_derivatives_from_temperature_maps(temperature_car, lmax=lmax)
+
+box = np.deg2rad([[-30, 60], [30, -60]])  # corners [[dec, ra], [dec, ra]]
+cut = lambda x: enmap.ndmap(np.reshape(x, shape_full), wcs_full).submap(box)
+mask = enmap.ones(*cut(temperature_car).geometry)
+derivatives_car = {key: cut(value).ravel() for key, value in derivatives_full.items()}
+
+_, templates_car = create_dict_template_differential_ellipticity_BICEP(
+    temperature_car.ravel(), ellipticity, sigma_fwhm=60.0, lmax=lmax, mask=mask.ravel(),
+    spherical_derivatives=derivatives_car, shape_car=mask.shape, shape_fullsky_car=shape_full,
+)
+print(mask.shape, templates_car[2].shape)  # (60, 120) (7200,)
+```
+
+`read_spherical_derivatives_from_file(path, is_car=True)` reads six CAR maps, returned
+flattened as `enmap.ndmap`. If they cover the full sky, cut them in the same way.
 
 ## Exact Beam Convolution
 
