@@ -303,8 +303,9 @@ def get_beam_convolution_spins_maps(
     pol_angles_rad: np.ndarray or None (optional)
         Polarization angles in radians, only used if ``substract_gaussian_beam`` is True.
     spins: np.ndarray or None (optional)
-        Spins to compute, each together with its negative counterpart. If ``None``, use
-        ``-mmax..mmax``.
+        Spins to compute, only the (not-strictly) positive parts. If ``None``, this will be set to
+        ``0..mmax``. Internally in the functions, the spins will be mirrored to ``-spin_max..spin_max`` and
+        returned as ``0..spin_max`` if `return_only_positive_spins` is True (otherwise returned as ``-spin_max..spin_mmax``).
     wcs: WCS object
         Geometry of the output map. If not specified, set to None and the output map will be
         computed with healpix pixelization.
@@ -326,16 +327,14 @@ def get_beam_convolution_spins_maps(
     if spins is None:
         spins_needed = np.arange(-mmax_beam, mmax_beam + 1, dtype=np.int16)
     else:
-        spins_needed = np.array(spins, dtype=np.int16)
+        assert (np.array(spins, dtype=np.int16) >= 0).all(), "The spins provided must be positive or 0"
+        set_spins = {int(spin) for spin in spins} | {int(-spin) for spin in spins}
+        spins_needed = np.array(list(set_spins), dtype=np.int16)
 
     spins_needed_pos = spins_needed[spins_needed >= 0]
-    spins_set = {int(spin) for spin in spins_needed}
-    assert spins_set == {-spin for spin in spins_set}, (
-        "Please provide every spin together with its negative counterpart, e.g. [0, 2, -2]"
-    )
 
     assert np.max(spins_needed_pos) <= mmax_beam, (
-        "The spin wanted must be smaller than mmax"
+        "The spin wanted must be smaller than the beam mmax"
     )
 
     n_spins = len(spins_needed)
