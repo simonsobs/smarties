@@ -303,22 +303,6 @@ def _convert_plusminus_to_spin_prange(alm_plus, alm_minus, out_pos, out_neg, uni
         out_neg[index] = (plus - unit * minus) * sign
 
 
-@njit(parallel=True, cache=True)
-def _spin_to_plusminus_prange(coeff_pos, coeff_neg, out_plus, out_minus, flip, neg_half, pos_half_j):
-    """Write the +/- basis alms in place, coefficients read once.
-
-    ``(pos + flip*neg)*-0.5`` and ``(pos - flip*neg)*0.5j`` are the same values as
-    ``-1*(...)/2`` and ``-1*(...)/(2j)``: multiplying by -0.5 and by 0.5j (a swap of the real
-    and imaginary parts, halved) is exact in IEEE arithmetic, so the results are bit for bit
-    identical while the divisions and their temporaries are gone.
-    """
-    for index in prange(coeff_pos.size):
-        pos = coeff_pos[index]
-        neg = coeff_neg[index]
-        out_plus[index] = (pos + flip * neg) * neg_half
-        out_minus[index] = (pos - flip * neg) * pos_half_j
-
-
 def convert_alm_plusminus_to_spin(
     alm_plus: np.ndarray, alm_minus: np.ndarray, spin: int = 2,
     out: tuple[np.ndarray, np.ndarray] | None = None
@@ -336,7 +320,7 @@ def convert_alm_plusminus_to_spin(
         Target spin (default 2).
     out: tuple of two np.ndarray, optional
         ``(out_pos, out_neg)`` buffers to write into, in place and in parallel. ``None``
-        returns the allocated numpy result, which is the reference for the kernel.
+        returns the allocated numpy result.
 
     Returns
     -------
