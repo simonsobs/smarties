@@ -305,7 +305,7 @@ def get_beam_convolution_spins_maps(
     spins: np.ndarray or None (optional)
         Spins to compute, only the (not-strictly) positive parts. If ``None``, this will be set to
         ``0..mmax``. Internally in the functions, the spins will be mirrored to ``-spin_max..spin_max`` and
-        returned as ``0..spin_max`` if `return_only_positive_spins` is True (otherwise returned as ``-spin_max..spin_mmax``).
+        returned as ``0..spin_max`` if ``return_only_positive_spins`` is True (otherwise returned as ``-spin_max..spin_mmax``).
     wcs: WCS object
         Geometry of the output map. If not specified, set to None and the output map will be
         computed with healpix pixelization.
