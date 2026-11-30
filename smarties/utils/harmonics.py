@@ -53,11 +53,11 @@ def _ducc_dictionary(
     }
 
 def _alm2map_ducc0(
-    alms: np.ndarray, 
-    spin: int, 
-    nside: int, 
-    lmax: int = None, 
-    mmax: int = None, 
+    alms: np.ndarray,
+    spin: int,
+    nside: int,
+    lmax: int = None,
+    mmax: int = None,
     nthreads: int = -1
 ) -> np.ndarray:
     """
@@ -92,10 +92,10 @@ def _alm2map_ducc0(
 
 
 def _map2alm_ducc0(
-    maps: np.ndarray, 
-    spin: int, 
-    lmax: int = None, 
-    mmax: int = None, 
+    maps: np.ndarray,
+    spin: int,
+    lmax: int = None,
+    mmax: int = None,
     nthreads: int = -1
 ) -> np.ndarray:
     """
@@ -127,15 +127,15 @@ def _map2alm_ducc0(
     return alm
 
 def map2alm_ducc0_iter(
-    maps: np.ndarray, 
-    spin: int, 
-    lmax: int = None, 
-    mmax: int = None, 
+    maps: np.ndarray,
+    spin: int,
+    lmax: int = None,
+    mmax: int = None,
     niter: int = 3
 ) -> np.ndarray:
     """
     Perform spherical harmonic analysis using ducc0 with iterative refinement,
-    for healpix maps. 
+    for healpix maps.
 
     Parameters
     ----------
@@ -179,7 +179,7 @@ def map2alm_anypix(
     Parameters
     ----------
     maps: np.ndarray | enmap.ndmap
-        Pixel map from which the SHT coefficients will be computed, can be either 
+        Pixel map from which the SHT coefficients will be computed, can be either
         a CAR map (enmap.ndmap) or a HEALPIX map (np.ndarray).
     spin: int
         Input spin in terms of spin-weighted spherical harmonics
@@ -257,7 +257,7 @@ def alm2map_anypix(
     Returns
     -------
     np.ndarray | enmap.ndmap
-        Pixel map corresponding to the input SHT coefficients, either in CAR or 
+        Pixel map corresponding to the input SHT coefficients, either in CAR or
         HEALPIX pixelization depending on the input parameters.
     """
 
@@ -360,94 +360,3 @@ def convert_alm_plusminus_to_spin(
         real_dtype((-1.0) ** (-1 - spin)),
     )
     return out_pos, out_neg
-
-
-def convert_alm_spin_to_plusminus(
-    alm_pos_spin: np.ndarray, alm_neg_spin: np.ndarray, spin: int = 2,
-    out: tuple[np.ndarray, np.ndarray] | None = None
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Convert spin-weighted alms coefficients to the +/- basis.
-
-    Parameters
-    ----------
-    alm_pos_spin: np.ndarray
-        +spin coefficients.
-    alm_neg_spin: np.ndarray
-        -spin coefficients (same shape as ``alm_pos_spin``).
-    spin: int (optional)
-        Spin of the input coefficients (default 2).
-    out: tuple of two np.ndarray, optional
-        ``(out_plus, out_minus)`` buffers to write into, in place and in parallel. ``None``
-        returns the allocated numpy result, which is the reference for the kernel.
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray]
-        ``(alm_plus, alm_minus)`` following Healpix convention
-    """
-    if out is None:
-        alm_plus = -1 * (alm_pos_spin + (-1) ** (spin) * alm_neg_spin) / (2)
-        alm_minus = -1 * (alm_pos_spin - (-1) ** (spin) * alm_neg_spin) / (2j)
-        return alm_plus, alm_minus
-
-    out_plus, out_minus = out
-    _, real_dtype = _complex_scalar_types(out_plus.dtype)
-    half_unit = np.complex64(0.5j) if out_plus.dtype == np.complex64 else np.complex128(0.5j)
-    _spin_to_plusminus_prange(
-        alm_pos_spin, alm_neg_spin, out_plus, out_minus,
-        real_dtype((-1) ** spin), real_dtype(-0.5), half_unit,
-    )
-    return out_plus, out_minus
-
-def almxfl(alm:np.ndarray, fl:np.ndarray, mmax:int|None=None, out:np.ndarray|None=None) -> np.ndarray:
-    """
-    Multiply alm by a function of ell, f(ell)
-
-    Parameters
-    ----------
-    alm : array_like
-        Input alm array.
-    fl : array_like
-        Function of ell to multiply the alm by.
-    mmax : int
-        Maximum m of the alm array, if None assumes mmax=lmax.
-
-    Returns
-    -------
-    array_like
-        Output alm array after multiplication.
-
-    Notes
-    -----
-    This function mimics the behavior of healpy's almxfl, but uses numba for parallel processing,
-    and allowing the alms to be kept in single-precision or double-precision, depending on the input alm type.
-    """
-    lmax= hp.Alm.getlmax(alm.size,mmax)
-    assert lmax != -1, "Invalid alm size for given mmax"
-    if mmax is None:
-        mmax= lmax
-    flsize= fl.size
-    alm_out = np.empty_like(alm) if out is None else out
-    _compute_almxfl_prange(alm=alm,alm_out=alm_out, fl=fl,flsize=flsize,lmax=lmax, mmax=mmax)
-    # _compute_almxfl(alm=alm,alm_out=alm_out, fl=fl,flsize=flsize,lmax=lmax, mmax=mmax)
-    # Multiply by fl using healpy's almxfl
-    return alm_out
-
-
-
-@njit(parallel=True)
-def _compute_almxfl_prange(alm: np.ndarray, alm_out: np.ndarray, fl: np.ndarray, flsize: int, lmax: int, mmax: int) -> np.ndarray:
-    """
-    Multiply alm by a function of ell, f(ell) using parallel processing.
-    """
-    for m in prange(mmax+ 1): # type: ignore[not-iterable]
-
-        idx_m=m * (2 * lmax + 1 - m) // 2
-        for l in range(m, lmax + 1):
-            idx_lm= idx_m + l
-            if l < flsize:
-                alm_out[idx_lm] =alm[idx_lm]* fl[l]
-            else:
-                alm_out[idx_lm] = 0.
-    return alm_out
