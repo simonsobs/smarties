@@ -29,7 +29,6 @@ releases are tagged.
 - `Spin_maps` returns the conjugate of the stored spin when a negative spin is missing, so that only non-negative spins need to be stored.
 - The mapmaker computes only the non-negative spins of the data vector and of the solution.
 - `single_precision` option for the mapmaker, the $h$-map readers and the beam convolution.
-- Numba implementation of `almxfl`, used by the beam convolution.
 - `get_beam_convolution_spins_maps(return_only_positive_spins=True)`.
 - Logging through the `logging` module (`smarties` logger, level from `smarties_LOGLEVEL`) instead of `print`.
 - `uv.lock`, pinning the dependencies for [uv](https://docs.astral.sh/uv/) environments (`uv sync`).
@@ -46,6 +45,7 @@ releases are tagged.
 - **Breaking:** `compute_total_maps(mask_input=...)` is removed: the inputs are given on the observed pixels.
 - **Breaking:** the log level is read from `smarties_LOGLEVEL` (was `LOGLEVEL`). The `smarties` logger prints through its own handler, and no longer passes its messages to the root logger when the latter has no handler at import (no duplicated messages); see [Logs](getting_started/logs.md).
 - **Breaking:** `transform_array_maps_into_spin_maps` returns the spins 0 and 2 only, $S_{-2} = \overline{S_2}$ being reconstructed when needed; `transform_spin_maps_into_array_maps` accepts the spin 2 or -2.
+- **Breaking:** `get_beam_convolution_spins_maps(spins=...)` takes only the non-negative spins, each negative counterpart being computed internally: pass `[0, 2, 4]` instead of `[0, -2, 2, -4, 4]`.
 - The sky and systematics maps are no longer completed with zero placeholders: the mapmakers do not modify the dictionaries they are given, and reject maps of size 1. `FrameworkSystematics.check_consistency_spin_maps` is now private.
 - `get_row_mapmaking_matrix` uses less memory.
 - The litebird_sim $h$-maps of `tests/data/lbs_examples` are updated, and the sotodlib $h$-maps of `tests/data/sotodlib_examples` (10 detectors) are in the current sotodlib format.
@@ -58,6 +58,7 @@ releases are tagged.
 
 - `FrameworkSystematics.compute_total_maps_chunks`: use `FrameworkSystematicsChunks.compute_total_maps_chunks` (see [Mapmaking per chunk](getting_started/mapmaking_chunks.md)).
 - `optimize_computations` of `compute_total_maps`, `compute_spin_convolution` and `compute_total_maps_chunks`: the numba computations are always used.
+- `almxfl` and `convert_alm_spin_to_plusminus` of `utils.harmonics`: unused, replaced by the numba kernels of the spin convolution.
 
 ### Fixed
 
