@@ -58,7 +58,7 @@ releases are tagged.
 
 - `FrameworkSystematics.compute_total_maps_chunks`: use `FrameworkSystematicsChunks.compute_total_maps_chunks` (see [Mapmaking per chunk](getting_started/mapmaking_chunks.md)).
 - `optimize_computations` of `compute_total_maps`, `compute_spin_convolution` and `compute_total_maps_chunks`: the numba computations are always used.
-- `almxfl` and `convert_alm_spin_to_plusminus` of `utils.harmonics`: unused, replaced by the numba kernels of the spin convolution.
+- `almxfl` and `convert_alm_spin_to_plusminus` of `utils.harmonics`: unused, replaced by the numba kernels specific to `get_beam_convolution_spins_maps`.
 
 ### Fixed
 
