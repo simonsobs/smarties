@@ -78,7 +78,7 @@ tutorials = [
 documentation = 'https://smarties.readthedocs.io/en/latest/'
 repository = 'https://github.com/simonsobs/smarties'
 issues = 'https://github.com/simonsobs/smarties/issues'
-changelog = 'https://smarties.readthedocs.io/en/latest/development/changelog/'
+changelog = 'https://smarties.readthedocs.io/en/latest/changelog/'
 
 [[tool.mypy.overrides]]
 module = [

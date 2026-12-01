@@ -2,7 +2,7 @@
 
 **SMARTIES**: Spin MAp Reduction Toolkit for systematics Impact EStimation. 
 
-**SMARTIES** is the extension of the map-based approach described in [McCallum et al. (2021)](https://academic.oup.com/mnras/article/513/3/3610/6541854) to simulate systematics at the map-level. 
+**SMARTIES** is the extension of the map-based approach described in [McCallum et al. (2022)](https://academic.oup.com/mnras/article/513/3/3610/6541854) to simulate systematics at the map-level. 
 
 Tutorial cases are coming in the near future.
 
@@ -28,8 +28,7 @@ The easiest way to install and use `smarties` is the following
 - or, with [uv](https://docs.astral.sh/uv/), create a virtual environment from the pinned
   versions of `uv.lock`
     ```bash
-    uv sync --extra test
-    uv run python -m pytest
+    uv sync 
     ```
 
 ## Documentation
