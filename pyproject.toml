@@ -7,7 +7,7 @@ requires = [
 ]
 
 [project]
-name = 'smarties'
+name = 'smartiespy'
 authors = [
     {name = 'Magdy Morshed', email = 'magdy.morshed@fe.infn.it'},
     {name = 'Camille Demay', email = 'camille.demay@unife.it'},

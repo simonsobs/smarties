@@ -39,10 +39,10 @@ cd smarties
 pip install .
 ```
 
-For development, install it in editable mode with the test dependencies, and run the tests:
+For development, install it in editable mode:
 
 ```bash
-pip install -e ".[test]"
+pip install -e "."
 ```
 
 ### With uv
@@ -61,11 +61,12 @@ Add what you need to the `uv sync` command:
 
 | Option | Installs |
 |--------|----------|
-| `--extra optional` | `camb` and `matplotlib` || `--group docs` | the documentation toolchain (Zensical, mkdocstrings) |
+| `--extra optional` | `camb` and `matplotlib` |
+| `--group docs` | the documentation toolchain (Zensical, mkdocstrings) |
 | `--group tutorials` | Jupyter, `camb` and `matplotlib` for the tutorials |
 | `--no-binary-package ducc0` | ducc0 compiled from source, [see above](#installing-ducc0-from-source) |
 
-For instance, `uv sync --extra test --no-binary-package ducc0` compiles ducc0 for your CPU;
+For instance, `uv sync --no-binary-package ducc0` compiles ducc0 for your CPU;
 pass the same options to `uv run`, otherwise it re-synchronises the environment with the
 default options. `uv sync --locked` fails instead of updating `uv.lock` if `pyproject.toml`
 changed; after editing the dependencies, update the lock file with `uv lock`.
