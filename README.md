@@ -6,6 +6,18 @@
 
 Tutorial cases are coming in the near future.
 
+## Documentation
+
+The documentation (user guide, examples and API reference) is available at [https://smarties.readthedocs.io/en/latest/](https://smarties.readthedocs.io/en/latest/). 
+
+For LiteBIRD, the production of the $h$-maps with litebird_sim is documented at [https://litebird-sim.readthedocs.io/en/latest/h_maps.html](https://litebird-sim.readthedocs.io/en/latest/h_maps.html), and the notebook [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb) runs SMARTIES on them.
+
+The files live in [`docs/`](docs/) and can be locally built with [Zensical](https://zensical.org):
+
+```bash
+pip install --group docs   # pip >= 25.1
+zensical serve             # live preview at http://localhost:8000
+```
 
 ## Installation
 
@@ -31,18 +43,9 @@ The easiest way to install and use `smarties` is the following
     uv sync 
     ```
 
-## Documentation
+> [!IMPORTANT]
+> The distribution is named `smartiespy`, and imported with `import smarties`. It is not on PyPI yet, and `pip install smarties` installs an unrelated package.
 
-The documentation (user guide, examples and API reference) is available at [https://smarties.readthedocs.io/en/latest/](https://smarties.readthedocs.io/en/latest/). 
-
-For LiteBIRD, the production of the $h$-maps with litebird_sim is documented at [https://litebird-sim.readthedocs.io/en/latest/h_maps.html](https://litebird-sim.readthedocs.io/en/latest/h_maps.html), and the notebook [litebird_sim_smarties.ipynb](https://github.com/litebird/litebird_sim/blob/master/notebooks/litebird_sim_smarties.ipynb) runs SMARTIES on them.
-
-The files live in [`docs/`](docs/) and can be locally built with [Zensical](https://zensical.org):
-
-```bash
-pip install --group docs   # pip >= 25.1
-zensical serve             # live preview at http://localhost:8000
-```
 
 ## License
 This code is released under the MIT license, which can be found in the [LICENSE](LICENSE) file.
