@@ -43,7 +43,6 @@ For development, install it in editable mode with the test dependencies, and run
 
 ```bash
 pip install -e ".[test]"
-python -m pytest
 ```
 
 ### With uv
@@ -55,17 +54,14 @@ SMARTIES installed in editable mode, and `uv run` runs commands in it:
 ```bash
 git clone https://github.com/simonsobs/smarties.git
 cd smarties
-uv sync --extra test                        # SMARTIES, its dependencies and pytest
-uv run python -m pytest
+uv sync
 ```
 
 Add what you need to the `uv sync` command:
 
 | Option | Installs |
 |--------|----------|
-| `--extra optional` | `camb` and `matplotlib` |
-| `--extra test` | `pytest` |
-| `--group docs` | the documentation toolchain (Zensical, mkdocstrings) |
+| `--extra optional` | `camb` and `matplotlib` || `--group docs` | the documentation toolchain (Zensical, mkdocstrings) |
 | `--group tutorials` | Jupyter, `camb` and `matplotlib` for the tutorials |
 | `--no-binary-package ducc0` | ducc0 compiled from source, [see above](#installing-ducc0-from-source) |
 
