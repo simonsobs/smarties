@@ -30,6 +30,10 @@ TOD operation ([Demay et al. 2026](https://arxiv.org/abs/2610.20231)). Template-
 ## Getting Started
 
 ```bash
+pip install smartiespy
+```
+or, for development,
+```bash
 git clone https://github.com/simonsobs/smarties.git && cd smarties
 pip install .
 ```
@@ -41,8 +45,7 @@ see [Installation](getting_started/installation.md), then the
 
 ## Quick Example
 
-The repository ships, in `tests/data` (to be retrieved with `git lfs pull`), the $h$-maps of 8 detectors of a LiteBIRD-like scan. From
-the root of the repository:
+The [repository](https://github.com/simonsobs/smarties) ships, in `tests/data` (to be retrieved with `git lfs pull`), the $h$-maps of 8 detectors of a LiteBIRD-like scan (in HEALPix format), and the $h$-maps of 10 detectors of a SO-LAT-like scan (in CAR format). From the root of the repository, with CAMB installed (`pip install "smartiespy[optional]"`):
 
 ```python
 import glob

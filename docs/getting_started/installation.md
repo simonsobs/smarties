@@ -31,7 +31,20 @@ python -c "import ducc0; print(ducc0.__version__)"
 
 ## Installing SMARTIES
 
-SMARTIES is installed from its repository:
+SMARTIES is available on [PyPI](https://pypi.org/project/smartiespy/):
+
+```bash
+pip install smartiespy
+```
+
+The distribution is named `smartiespy`, and imported with `import smarties`; `pip install smarties`
+installs an unrelated package. `pip install "smartiespy[optional]"` also installs `camb` (needed by
+the [Quickstart](quickstart.md)), `toml` and `matplotlib`.+
+
+### From the repository
+
+The example $h$-maps of `tests/data`, used in the [Quickstart](quickstart.md), are not installed by
+pip. To get them (with [Git LFS](https://git-lfs.com)), or for development, install SMARTIES from its repository:
 
 ```bash
 git clone https://github.com/simonsobs/smarties.git

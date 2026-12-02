@@ -10,6 +10,7 @@ releases are tagged.
 
 ### Added
 
+- Distribution on [PyPI](https://pypi.org/project/smartiespy/), named `smartiespy` and imported with `import smarties`.
 - `FrameworkSystematicsChunks`: mapmaking per chunk of pixels on HEALPix and CAR maps, with $h$-maps at a coarser resolution than the output maps, $h$-maps interpolated on the focal plane to detectors without provided $h$-maps (wafer by wafer, from the hits and averages of the known detectors), and systematics built from templates chunk by chunk; see [Mapmaking per chunk](getting_started/mapmaking_chunks.md).
 - Adaptive-resolution tools for HEALPix and CAR maps in `smarties.utils.resolution`:
   `get_ratio_resolution`, `get_parent_pixels`, `get_children_pixels_healpix`,

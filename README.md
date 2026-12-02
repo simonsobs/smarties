@@ -21,7 +21,16 @@ zensical serve             # live preview at http://localhost:8000
 
 ## Installation
 
-The easiest way to install and use `smarties` is the following
+The easiest way to install `smarties` is from [PyPI](https://pypi.org/project/smartiespy/) (Python ≥ 3.13):
+
+```bash
+pip install smartiespy
+```
+
+> [!IMPORTANT]
+> The distribution is named `smartiespy`, and imported with `import smarties`. `pip install smarties` installs an unrelated package.
+
+To use the example $h$-maps of `tests/data` (stored with [Git LFS](https://git-lfs.com)) or to develop `smarties`, install it from the repository:
 
 - clone the repo
     ```
@@ -42,10 +51,6 @@ The easiest way to install and use `smarties` is the following
     ```bash
     uv sync 
     ```
-
-> [!IMPORTANT]
-> The distribution is named `smartiespy`, and imported with `import smarties`. It is not on PyPI yet, and `pip install smarties` installs an unrelated package.
-
 
 ## License
 This code is released under the MIT license, which can be found in the [LICENSE](LICENSE) file.
