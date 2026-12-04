@@ -722,19 +722,21 @@ def reweight_hmaps_by_hits(
 
     weighted_h_0 = h_dictionary[spin_0] * list_weights[..., None]
     sum_hits = weighted_h_0.sum(axis=0) 
+    weighted_h_0 = (weighted_h_0/sum_hits)[cond_non_zero]
+    
 
     h_dictionary_output.total_hits_map = sum_hits
 
     for spin in h_dictionary.spins:
         if spin != spin_0:
-            h_dictionary_output[spin][cond_non_zero] *= (
-                weighted_h_0 / sum_hits 
-            )[cond_non_zero]
+            h_dictionary_output[spin][cond_non_zero] *= weighted_h_0 #(
+            #     weighted_h_0 #/ sum_hits 
+            # )[cond_non_zero]
 
-    h_dictionary_output[spin_0] = np.where(
-        cond_non_zero, 
-        weighted_h_0 / sum_hits, 
-        0
-    )
+    h_dictionary_output[spin_0][cond_non_zero] = weighted_h_0 # np.where(
+        # cond_non_zero, 
+        # weighted_h_0, #/ sum_hits, 
+        # 0
+    # )
     if not in_place:  
         return h_dictionary_output

@@ -891,6 +891,8 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
         number_known = np.size(dict_utils_interpolation_det['dict_positions_detector_known'][position_keys[0]])
         number_detectors = number_known + np.size(dict_utils_interpolation_det['dict_positions_detector_unknown'][position_keys[0]])
 
+        logger.info(f'Interpolating the h-maps of {number_detectors - number_known} detectors from the {number_known} known detectors on {slice_1d_hmap.size} pixels...')
+
         list_spin_positive = sorted({abs(int(spin)) for spin in h_n_spin_dict.keys()})
 
         # Values of the known detectors on the pixels: with reweight_by_hits, their hits (h_0
@@ -1221,8 +1223,10 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
         else:
             final_inverse_mapmaking_matrix = inverse_mapmaking_matrix
 
-        for chunk_elem in list_chunks_downgraded_map:
-
+        for number_chunk, chunk_elem in enumerate(list_chunks_downgraded_map):
+            
+            logger.info(f"Processing chunk {number_chunk + 1}/{len(list_chunks_downgraded_map)}...")
+            
             # Observed output pixels of the chunk, h-map pixels containing them, and projector
             pixels_chunk = get_pixels_chunk(projection_pixel, chunk_elem, shape_final_map, shape_hmap, nest=nest)
             slice_1d_final_map, slice_1d_hmap, projector_h_n = get_projector_chunk(
