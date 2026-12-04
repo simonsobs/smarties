@@ -21,10 +21,11 @@ from smarties.utils.tools import convert_ellipticities_conventions, get_rotation
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    'get_differential_ellipticity_BICEP',
+    'get_differential_ellipticity',
     'get_differential_ellipticity_no_calibration',
-    'create_dict_template_differential_ellipticity_BICEP'
+    'create_dict_template_differential_ellipticity'
 ]
+
 def _build_central_term_differential_ellipticity_BICEP(
         intensity_sky_map: np.ndarray | enmap.ndmap,
         lmax: int | None = None,
@@ -184,7 +185,161 @@ def _build_central_term_differential_ellipticity_BICEP(
 
     return central_term
 
-def get_differential_ellipticity_BICEP(
+
+def _build_central_term_differential_ellipticity_covariant(
+        intensity_sky_map: np.ndarray | enmap.ndmap,
+        lmax: int | None = None,
+        mask: np.ndarray | enmap.ndmap | None = None,
+        spherical_derivatives: dict[str, np.ndarray] | None = None,
+        shape_car: tuple[int, int] | None = None,
+        shape_fullsky_car: tuple[int, int] | None = None
+    ) -> np.ndarray | enmap.ndmap:
+    """
+    Get the central term of the differential ellipticity maps for a given intensity sky map,
+    defined by:
+    central_term = -(eth_bar eth_bar I )
+
+    where the derivatives are computed from the spherical derivatives of the provided intensity sky map,
+    and which is independent of the ellipticity parameters, and can be used to compute the differential ellipticity maps for any set of ellipticity parameters.
+    
+    Parameters
+    ----------
+    intensity_sky_map: np.ndarray | enmap.ndmap
+        Full sky intensity sky map assumed to be already convolved with Gaussian 
+        circularly-symmetric beam of the parameter sigma_FWHP, the output maps 
+        will have the same dimension
+    lmax: int (optional)
+        Maximum multipole for the computation of the spin derivatives of the intensity sky map
+    mask: np.ndarray (optional)
+        Mask to define the area of the sky to compute the differential systematics maps.
+        If None, the full sky is used.
+    spherical_derivatives: dict (optional)
+        Dictionary of the spherical derivatives of the intensity sky map, 
+        with keys 'phi_phi', 'theta_phi', 'theta_theta' for the second derivatives, 
+        and 'phi' for the first derivative with respect to phi, including the 
+        factor 1/sin^2(theta) for the derivatives with respect to phi. If not 
+        provided, the spherical derivatives will be computed from the intensity 
+        sky map using the spin-derivative formalism. If provided, they will be 
+        used directly to compute the differential ellipticity maps, which can 
+        save time if multiple systematics maps are computed from the same intensity sky map.
+    shape_car: tuple[int, int], optional
+        Shape of the output CAR map, if the intensity_sky_map is provided as an enmap.ndmap.
+    shape_fullsky_car: tuple[int, int], optional
+        Shape of the full sky CAR map, if the intensity_sky_map is provided as an enmap.ndmap.
+
+    Returns
+    -------
+    differential_ellipticity_spin_maps: dictionary
+        Dictionary of differential ellipticity maps, each of shape (n_det,npix),
+        with keys being spin=0, 2, -2
+
+    Notes
+    -----
+    Currently, the input intensity_sky_map map is assumed to be a full sky map, 
+    i.e. it must have a dimension of 12 * nside^2 or the full sky car dimension, 
+    and smoothed with the circularly-symmetric beam defined by the sigma_fwhm parameter. 
+    """
+
+    if mask is None:
+        mask_bool = ...
+    else:
+        mask_bool = ..., mask != 0
+    
+    take_box_function = lambda x: x#[mask_bool]
+
+    
+    if spherical_derivatives is None:
+        logger.info("Computing spherical derivatives from the temperature map")
+
+        if type(intensity_sky_map) == np.ndarray:
+            # HEALPIX pixelization expected
+            assert intensity_sky_map.ndim == 1, 'The intensity_sky_map map must be a 1D array compatible with a full sky healpy map'
+            assert np.log(np.sqrt(intensity_sky_map.size/12)) / np.log(2) % 1 == 0, 'The intensity_sky_map map dimension must be compatible with a full sky healpy map'
+            shape_car = None
+        elif type(intensity_sky_map) == enmap.ndmap:
+            # CAR pixelization expected
+            assert shape_car is not None, (
+                "The shape_car must be provided if the intensity map is provided as enmap.ndmap"
+            )
+
+            if shape_fullsky_car is None:
+                shape_fullsky_car = intensity_sky_map.shape if intensity_sky_map.ndim == 2 else None
+            assert shape_fullsky_car is not None
+
+            assert type(mask) == enmap.ndmap, (
+                "The provided mask must be of type ndmap if the intensity map is as well provided with this type"
+            )
+            box_coordinates = mask.reshape(shape_car).corners()
+
+            take_box_function = lambda x: (
+                x.reshape(shape_fullsky_car).submap(box_coordinates).ravel()
+            )  # [mask_bool]
+
+        else:
+            raise ValueError("The intensity_sky_map map must be either a 1D array compatible with a full sky healpy map or a 2D array compatible with a CAR array")
+
+        alms_I = map2alm_anypix(
+            intensity_sky_map,
+            spin=0,
+            lmax=lmax, 
+            niter=10,
+            shape_car=shape_fullsky_car
+        )
+
+        input_spin = 0
+        intensity_spin_2_derivatives = get_second_spin_derivative(
+            -np.vstack([alms_I, np.zeros_like(alms_I)]),
+            shape_pixels_output=(intensity_sky_map.size,),
+            input_spin=input_spin,
+        )
+
+        central_term = take_box_function(
+            -(
+                intensity_spin_2_derivatives[input_spin - 2]
+            )
+        )[mask_bool]
+
+    else:
+        # raise NotImplementedError("The use of provided spherical derivatives is not yet implemented for the v2 of the central term computation")
+        logger.info("Using provided spherical derivatives")
+        assert "phi_phi" in spherical_derivatives, (
+            "The provided spherical_derivatives dictionnary must contain the 'phi_phi' key for the second derivative with respect to phi (including factor 1/sin^2(theta))"
+        )
+        assert "theta_phi" in spherical_derivatives, (
+            "The provided spherical_derivatives dictionnary must contain the 'theta_phi' key for the second derivative with respect to theta and phi"
+        )
+        assert "theta_theta" in spherical_derivatives, (
+            "The provided spherical_derivatives dictionnary must contain the 'theta_theta' key for the second derivative with respect to theta"
+        )
+        assert "phi" in spherical_derivatives, (
+            "The provided spherical_derivatives dictionnary must contain the 'phi' key for the first derivative with respect to phi"
+        )
+
+        logger.info("Computing central term ...")
+        for spin in spherical_derivatives:
+            if spherical_derivatives[spin].shape != np.prod(shape_car):
+                spherical_derivatives[spin] = take_box_function(
+                    spherical_derivatives[spin]
+                )
+
+        central_term = (
+            spherical_derivatives['phi_phi'][mask_bool] 
+            - spherical_derivatives['theta_theta'][mask_bool]
+        ) - 2 * 1j*(multiply_tan_theta_power(
+                spherical_derivatives['phi'],
+                power=-1,
+                shape_car=shape_car
+            )[mask_bool]  
+            - spherical_derivatives['theta_phi'][mask_bool] 
+        ) + multiply_tan_theta_power(
+                spherical_derivatives['theta'],
+                power=-1,
+                shape_car=shape_car
+            )[mask_bool]
+    return central_term
+
+
+def get_differential_ellipticity(
         intensity_sky_map: np.ndarray | enmap.ndmap,
         ellipticity_parameters_dict: dict[str, float],
         sigma_fwhm: np.ndarray | float,
@@ -192,7 +347,8 @@ def get_differential_ellipticity_BICEP(
         mask: np.ndarray | enmap.ndmap | None = None,
         spherical_derivatives: dict[str, np.ndarray] | None = None,
         shape_car: tuple[int, int] | None = None,
-        shape_fullsky_car: tuple[int, int] | None = None
+        shape_fullsky_car: tuple[int, int] | None = None,
+        central_function_to_use: callable = _build_central_term_differential_ellipticity_BICEP
     ) -> Spin_maps:
     """
     Get the differential ellipticity maps for a given intensity sky map and 
@@ -267,7 +423,7 @@ def get_differential_ellipticity_BICEP(
 
     sigma_cs = np.asarray(sigma_fwhm) / ((8 * np.log(2)) ** 0.5) * np.pi/(180*60)  # convert from FWHM to sigma_cs, in radians
 
-    central_term = _build_central_term_differential_ellipticity_BICEP(
+    central_term = central_function_to_use(
         intensity_sky_map,
         lmax=lmax,
         mask=mask,
@@ -312,7 +468,7 @@ def get_differential_ellipticity_BICEP(
 
     return differential_ellipticity_spin_maps
 
-def create_dict_template_differential_ellipticity_BICEP(
+def create_dict_template_differential_ellipticity(
         intensity_sky_map: np.ndarray | enmap.ndmap,
         ellipticity_parameters_dict: dict[str, float],
         sigma_fwhm: np.ndarray | float,
@@ -320,7 +476,8 @@ def create_dict_template_differential_ellipticity_BICEP(
         mask: np.ndarray | enmap.ndmap | None = None,
         spherical_derivatives: dict[str, np.ndarray] | None = None,
         shape_car: tuple[int, int] | None = None,
-        shape_fullsky_car: tuple[int, int] | None = None
+        shape_fullsky_car: tuple[int, int] | None = None,
+        central_function_to_use: callable = _build_central_term_differential_ellipticity_BICEP
     ) -> tuple[dict[int, np.ndarray], Spin_maps]:
     """
     Get the differential ellipticity maps for a given intensity sky map and 
@@ -397,7 +554,7 @@ def create_dict_template_differential_ellipticity_BICEP(
 
     sigma_cs = np.asarray(sigma_fwhm) / ((8 * np.log(2)) ** 0.5) * np.pi/(180*60)  # convert from FWHM to sigma_cs, in radians
 
-    central_term = _build_central_term_differential_ellipticity_BICEP(
+    central_term = central_function_to_use(
         intensity_sky_map,
         lmax=lmax,
         mask=mask,
