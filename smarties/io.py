@@ -727,10 +727,12 @@ def read_spherical_derivatives_from_file(
 
     if os.path.isfile(path_spherical_derivatives):
         if not is_car:
+            logger.info(f"Reading spherical derivatives from {path_spherical_derivatives} as HEALPix maps")
             spherical_derivatives_array = hp.read_map(
                 path_spherical_derivatives, field=None
             )
         else:
+            logger.info(f"Reading spherical derivatives from {path_spherical_derivatives} as CAR maps")
             spherical_derivatives_array = flatten_CAR_maps(
                 enmap.read_map(path_spherical_derivatives)
             )

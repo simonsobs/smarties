@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     'create_beamwidth_mismatch_spin_leakage_map',
-    'create_dict_template_beamwidth_leakage_map_BICEP'
+    'create_dict_template_beamwidth_mismatch'
 ]
 
 def _build_central_term_beamwidth_leakage(
@@ -292,10 +292,10 @@ def _build_central_term_beamwidth_leakage_covariant(
             spherical_derivatives["theta_theta"][mask_bool]
             + spherical_derivatives["phi_phi"][mask_bool]
             + multiply_tan_theta_power(
-                spherical_derivatives["theta"][mask_bool],
+                spherical_derivatives["theta"],
                 power=-1,
                 shape_car=shape_car,
-            )
+            )[mask_bool]
         )
 
     return central_term
