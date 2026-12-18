@@ -7,19 +7,27 @@ import logging
 from copy import deepcopy
 from collections import Counter
 import numpy as np
-from opt_einsum import contract
+# from opt_einsum import contract
 from numba import jit, prange
 import healpy as hp
 from pixell import enmap
-from smarties.utils.tools import get_coupled_spin, get_row_mapmaking_matrix
 from smarties.sky.cmb import create_CMB_spin_maps
 from smarties.hn import Spin_maps, Spin_nm
 from smarties.utils.tools import (
+    get_coupled_spin,
+    get_row_mapmaking_matrix,
+    _numba_max_abs_imaginary_sum,
+    _max_abs_imaginary_sum,
+    _numba_systematics_maps_chunk,
     _numba_spin_convolution_contract,
     _numba_apply_pixel_matrix,
     reweight_hmaps_by_hits
 )
-from smarties.utils.interpolation import perform_interpolation_scipy
+from smarties.utils.interpolation import (
+    perform_interpolation_scipy, 
+    get_linear_interpolation_weights,
+    _numba_apply_interpolation_weights
+)
 from smarties.utils.resolution import (
     downgrade_mask,
     get_chunks_from_shape,
@@ -27,10 +35,6 @@ from smarties.utils.resolution import (
     get_pixels_chunk,
     get_projector_chunk,
     get_ratio_resolution,
-    #TODO: BELOW TO DELETE
-    get_slice_1d_from_2d,
-    get_projector_map_resolution,
-    get_chunks_final_map_from_downgraded_chunks,
 )
 
 logger = logging.getLogger(__name__)
@@ -242,12 +246,12 @@ class FrameworkSystematics(object):
                     f'The systematics maps of spin {spin} must be 2D arrays of shape (n_det, n_pix), where n_pix={npix} but are shape {spin_systematics_maps[spin].shape}'
                 )
 
-            if ((spin in spin_systematics_maps) and (-spin in spin_systematics_maps)) and (spin != 0):
-                assert np.max(np.abs(
-                    spin_systematics_maps[spin].imag+spin_systematics_maps[-spin].imag
-                )) < precision, 'The sum of the input systematics maps must be real, the total imaginary part is not expected to be non-zero'
+            if ((spin in spin_systematics_maps) and (-spin in spin_systematics_maps)) and (spin > 0):
+                assert _max_abs_imaginary_sum(
+                    maps=spin_systematics_maps[spin], other_maps=spin_systematics_maps[-spin]
+                ) < precision, 'The sum of the input systematics maps must be real, the total imaginary part is not expected to be non-zero'
             elif spin in spin_systematics_maps and spin == 0:
-                assert np.max(np.abs(spin_systematics_maps[spin].imag)) < precision, 'The input systematics maps must be real, the imaginary part is not expected to be non-zero'
+                assert _max_abs_imaginary_sum(spin_systematics_maps[spin]) < precision, 'The input systematics maps must be real, the imaginary part is not expected to be non-zero'
 
 
         
@@ -788,12 +792,12 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
         ``sum_t parameters[spin][t, d] * template[spin][t, p]`` built from the 
         templates (one template: parameters ``(n_det,)`` and template ``(npix,)``).
         """
-
-        spins_systematics = set() | (
+        # Spins >= 0 of the systematics: a spin stored only as -spin is read as its conjugate
+        spins_systematics = {abs(spin) for spin in set() | (
             set(spin_systematics_maps.spins) if spin_systematics_maps is not None else set()
         ) | (
             set(dict_utils_template_systematics_maps['template_spin_systematics_maps'].spins) if dict_utils_template_systematics_maps is not None else set()
-        )
+        )}
 
         _check_spin_or_conj = lambda spin, spin_maps_to_check: (
             spin in spin_maps_to_check or -spin in spin_maps_to_check
@@ -805,27 +809,98 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
                 continue
             
             # Systematics map of the spin on the pixels of the chunk: the map given, plus the
-            # systematics built from the templates; not stored when there is neither
-            systematics_map = None
+            # systematics built from the templates; not stored when there is neither.
+            # Computed in parallel (numba), the maps and templates stored for -spin only being
+            # read as conjugates without copying them
+            maps, conjugate_maps = None, False
             if spin_systematics_maps is not None and _check_spin_or_conj(spin, spin_systematics_maps):
-                systematics_map = spin_systematics_maps[spin][..., slice_1d_final_map]
-
+                # systematics_map = spin_systematics_maps[spin][..., slice_1d_final_map]
+                conjugate_maps = spin not in spin_systematics_maps
+                maps = spin_systematics_maps[-spin if conjugate_maps else spin]
+            parameters, templates, conjugate_templates = None, None, False
             if dict_utils_template_systematics_maps is not None and _check_spin_or_conj(spin, dict_utils_template_systematics_maps['template_spin_systematics_maps']):
-                template = dict_utils_template_systematics_maps['template_spin_systematics_maps'][spin][..., slice_1d_final_map]
-                parameters = dict_utils_template_systematics_maps['parameters_template_systematics'][spin] if spin in dict_utils_template_systematics_maps['parameters_template_systematics'] else np.conj(dict_utils_template_systematics_maps['parameters_template_systematics'][-spin])
-                # contribution_from_template_systematics = systematics_maps_chunk[spin] + contract(
-                systematics_from_templates = contract(
-                    '...d,...p->dp',
-                    parameters,
-                    np.asarray(template),
-                ) #+ contribution_from_spin_systematics
-                systematics_map = systematics_from_templates if systematics_map is None else systematics_map + systematics_from_templates
-            # if contribution_from_template_systematics.size > 0:
-            #     systematics_maps_chunk[spin] = contribution_from_template_systematics
+                template_maps = dict_utils_template_systematics_maps['template_spin_systematics_maps']
+                conjugate_templates = spin not in template_maps
+                templates = np.asarray(template_maps[-spin if conjugate_templates else spin])
+                templates = templates.reshape(-1, templates.shape[-1])
 
-            if systematics_map is not None:
-                systematics_maps_chunk[spin] = systematics_map
+                parameters = dict_utils_template_systematics_maps['parameters_template_systematics'][spin] if spin in dict_utils_template_systematics_maps['parameters_template_systematics'] else np.conj(dict_utils_template_systematics_maps['parameters_template_systematics'][-spin])
+
+                parameters = np.asarray(parameters).reshape(templates.shape[0], -1)
+
+            if maps is None and templates is None:
+                continue
+            number_detectors = maps.shape[0] if maps is not None else parameters.shape[1]
+            # Column-major, as maps[..., slice_1d_final_map]: read along the detectors by the spin convolution
+            systematics_map = np.empty(
+                (number_detectors, np.size(slice_1d_final_map)),
+                dtype=np.result_type(*[array for array in (maps, parameters, templates) if array is not None]),
+                order='F',
+            )
+            _numba_systematics_maps_chunk(
+                maps=maps, 
+                conjugate_maps=conjugate_maps, 
+                parameters=parameters, 
+                templates=templates, 
+                conjugate_templates=conjugate_templates,
+                pixel_patch=np.asarray(slice_1d_final_map), 
+                output=systematics_map,
+            )
+            systematics_maps_chunk[spin] = systematics_map
         return systematics_maps_chunk
+
+    def get_interpolation_weights(
+        self,
+        dict_utils_interpolation_det: dict,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        r"""
+        Weights of the interpolation of the $h$-maps over the focal plane, wafer by wafer, of
+        [`get_interpolated_h_maps_chunk`][smarties.mapmaking.FrameworkSystematicsChunks.get_interpolated_h_maps_chunk]:
+        they depend only on the positions of the detectors, and are computed once with
+        [`get_linear_interpolation_weights`][smarties.utils.interpolation.get_linear_interpolation_weights].
+
+        Parameters
+        ----------
+        dict_utils_interpolation_det: dict
+            Information for the interpolation, see
+            [`get_interpolated_h_maps_chunk`][smarties.mapmaking.FrameworkSystematicsChunks.get_interpolated_h_maps_chunk].
+
+        Returns
+        -------
+        rows: np.ndarray
+            Rows of the interpolated detectors in the $h$-maps of all the detectors (known
+            detectors first), shape ``(n_unknown,)``.
+        vertices: np.ndarray
+            Rows of the known detectors they are interpolated from, shape ``(n_unknown, 3)``.
+        weights: np.ndarray
+            Interpolation weights, shape ``(n_unknown, 3)``.
+        """
+        dict_key_positions = dict_utils_interpolation_det['dict_key_positions']
+        position_keys = (dict_key_positions['position_x_key'], dict_key_positions['position_y_key'])
+        positions_known = [np.asarray(dict_utils_interpolation_det['dict_positions_detector_known'][key]) for key in position_keys]
+        positions_unknown = [np.asarray(dict_utils_interpolation_det['dict_positions_detector_unknown'][key]) for key in position_keys]
+        number_known, number_unknown = positions_known[0].size, positions_unknown[0].size
+
+        wafers_known = np.asarray(dict_utils_interpolation_det.get('wafer_list_detector_known', np.zeros(number_known)))
+        wafers_unknown = np.asarray(dict_utils_interpolation_det.get('wafer_list_detector_unknown', np.zeros(number_unknown)))
+
+        rows = np.arange(number_known, number_known + number_unknown)
+        vertices = np.zeros((number_unknown, 3), dtype=np.int64)
+        weights = np.zeros((number_unknown, 3), dtype=np.float64)
+        for wafer in np.unique(wafers_unknown):
+
+            indices_known = np.flatnonzero(wafers_known == wafer)
+            indices_unknown = np.flatnonzero(wafers_unknown == wafer)
+    
+            assert indices_known.size >= 3, f'The number of known detector on the wafer {wafer} to interpolate from must be at least 3, but it is {indices_known.size}'
+
+            vertices_wafer, weights[indices_unknown] = get_linear_interpolation_weights(
+                positions_known=tuple(position[indices_known] for position in positions_known),
+                positions_to_interpolate=tuple(position[indices_unknown] for position in positions_unknown),
+            )
+
+            vertices[indices_unknown] = indices_known[vertices_wafer]
+        return rows, vertices, weights
 
     def get_interpolated_h_maps_chunk(
         self,
@@ -839,10 +914,11 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
         provided $h$-maps being interpolated over the focal plane.
 
         The hits and the averages $h_n / h_0$ ($n \ge 1$) of the known detectors are
-        interpolated, wafer by wafer, with
+        interpolated, wafer by wafer, as
         [`perform_interpolation_scipy`][smarties.utils.interpolation.perform_interpolation_scipy] (linear
-        interpolation, nearest known detector outside their convex hull) and stacked after
-        the known ones. The $h$-maps of all the detectors are then reweighted by the hits
+        interpolation, nearest known detector outside their convex hull) with the weights of
+        [`get_interpolation_weights`][smarties.mapmaking.FrameworkSystematicsChunks.get_interpolation_weights],
+        and stacked after the known ones. The $h$-maps of all the detectors are then reweighted by the hits
         with [`reweight_hmaps_by_hits`][smarties.utils.tools.reweight_hmaps_by_hits]: $h^d_0 = $ hits$_d /
         \sum_{d'}$ hits$_{d'}$ and $h^d_n = h^d_0 \times$ average$^d_n$.
 
@@ -870,6 +946,8 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
               all the detectors are then reweighted by the hits with [`reweight_hmaps_by_hits`][smarties.utils.tools.reweight_hmaps_by_hits].
             * ``'wafer_list_detector_known'`` (optional): list of the wafers of the known detectors, shape ``(n_known,)``. The ordering must be the same as in ``dict_positions_detector_known``. If provided, the interpolation is performed separately for each wafer.
             * ``'wafer_list_detector_unknown'`` (optional): list of the wafers of the detectors to interpolate, shape ``(n_unknown,)``. The ordering must be the same as in ``dict_positions_detector_unknown``. If provided, the interpolation is performed separately for each wafer.
+            * ``'interpolation_weights'`` (optional): output of
+              [`get_interpolation_weights`][smarties.mapmaking.FrameworkSystematicsChunks.get_interpolation_weights], computed from the positions if not provided.
 
             The interpolation is linear, from at least three known detectors (on the wafer),
             the values outside the convex hull of the known detectors being those of the
@@ -926,38 +1004,20 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
             h_map_interpolated_output[spin] = np.zeros((number_detectors, slice_1d_hmap.size), dtype=dtype_to_use)
             h_map_interpolated_output[spin][:number_known] = sliced_h_map * inverse_weight_func(spin)
 
-        # Interpolation over each wafer separately, from the known detectors of the same wafer
-        # (all the detectors together without wafer lists)
-        wafers_known = np.asarray(dict_utils_interpolation_det.get(
-            'wafer_list_detector_known', 
-            np.zeros(number_known)
-        ))
-        wafers_unknown = np.asarray(dict_utils_interpolation_det.get(
-            'wafer_list_detector_unknown', 
-            np.zeros(number_detectors - number_known)
-        ))
-
-        for wafer in np.unique(wafers_unknown):
-
-            indices_known = np.flatnonzero(wafers_known == wafer)
-            indices_unknown = np.flatnonzero(wafers_unknown == wafer)
-    
-            assert indices_known.size >= 3, f'The number of known detector on the wafer {wafer} to interpolate from must be at least 3, but it is {indices_known.size}'
-
-            interpolated = perform_interpolation_scipy(
-                dictionary_detector_to_interpolate={key: np.asarray(dict_utils_interpolation_det['dict_positions_detector_unknown'][key])[indices_unknown] for key in position_keys},
-                dictionary_known_values={
-                    **{key: np.asarray(dict_utils_interpolation_det['dict_positions_detector_known'][key])[indices_known] for key in position_keys},
-                    **{spin: h_map[indices_known] for spin, h_map in h_map_interpolated_output.items()},
-                },
-                method_interpolation='linear',
-                return_as_spin_maps=False,
-                **dict_key_positions,
+        interpolation_weights = dict_utils_interpolation_det.get('interpolation_weights', None)
+        if interpolation_weights is None:
+            interpolation_weights = self.get_interpolation_weights(dict_utils_interpolation_det)
+        rows_interpolated, vertices, weights = interpolation_weights
+        for h_map in h_map_interpolated_output.values():
+            # Sums in double precision, as scipy's griddata
+            zero = np.complex128(0) if np.iscomplexobj(h_map) else np.float64(0)
+            _numba_apply_interpolation_weights(
+                maps=h_map, 
+                rows=rows_interpolated, 
+                vertices=vertices, 
+                weights=weights, 
+                zero=zero
             )
-            for spin, h_map_result in interpolated.items():
-                h_map_interpolated_output[spin][number_known + indices_unknown] = h_map_result
-
-        # Reweighting by the hits of all the detectors: h_0 = hits / sum of the hits, h_n = averages * h_0
         reweight_hmaps_by_hits(h_map_interpolated_output, in_place=True)
         return h_map_interpolated_output
 
@@ -1129,7 +1189,11 @@ class FrameworkSystematicsChunks(FrameworkSystematics):
         if perform_det_interpolation:
             total_number_detectors = self._check_interpolation(dict_utils_interpolation_det)
             logger.info(f'Interpolating the h_n maps from {np.shape(h_n_spin_dict[0])[0]} to {total_number_detectors} detectors')
-            
+            # Interpolation weights, depending only on the positions: computed once for all the chunks
+            dict_utils_interpolation_det = {
+                **dict_utils_interpolation_det,
+                'interpolation_weights': self.get_interpolation_weights(dict_utils_interpolation_det),
+            }
 
         if build_systematics_maps_from_templates:
             logger.info("Template systematics maps provided, checking their consistency...")
