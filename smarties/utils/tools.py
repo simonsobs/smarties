@@ -5,7 +5,6 @@
 from copy import deepcopy
 import logging
 import numpy as np
-from opt_einsum import contract
 from numba import jit, prange
 from pixell import enmap
 
@@ -132,6 +131,95 @@ def _numba_apply_pixel_matrix(
             acc += matrix_line[i,j] * vector[i,j]
         output[i] += acc
 
+@jit(nopython=True, parallel=True, cache=True)
+def _numba_max_abs_imaginary_sum(maps, other_maps, output):
+    """
+    ``output[d] = max_p |maps[d, p].imag + other_maps[d, p].imag|`` (``|maps[d, p].imag|``
+    if ``other_maps`` is None), computed without temporary arrays; NaN if any value is NaN,
+    as np.max.
+    """
+    has_other = other_maps is not None
+    for d in prange(maps.shape[0]):
+        maximum = 0.
+        for p in range(maps.shape[1]):
+            value = maps[d, p].imag
+            if has_other:
+                value = value + other_maps[d, p].imag
+            value = abs(value)
+            if value > maximum or value != value:
+                maximum = value
+        output[d] = maximum
+
+
+def _max_abs_imaginary_sum(
+    maps: np.ndarray, 
+    other_maps: np.ndarray = None
+) -> float:
+    """
+    ``np.max(np.abs(maps.imag + other_maps.imag))`` (``np.max(np.abs(maps.imag))`` if
+    ``other_maps`` is None), computed in parallel with numba, the real maps being ignored.
+    """
+    complex_maps = [np.asarray(array) for array in (maps, other_maps) if array is not None and np.iscomplexobj(array)]
+    if len(complex_maps) == 0:
+        return 0.
+    complex_maps = [array.reshape(-1, array.shape[-1]) for array in complex_maps]
+    output = np.zeros(complex_maps[0].shape[0])
+    _numba_max_abs_imaginary_sum(
+        maps=complex_maps[0], 
+        other_maps=complex_maps[1] if len(complex_maps) == 2 else None, 
+        output=output
+    )
+    return np.max(output)
+
+@jit(nopython=True, parallel=True, cache=True)
+def _numba_systematics_maps_chunk(
+    maps,
+    conjugate_maps,
+    parameters,
+    templates,
+    conjugate_templates,
+    pixel_patch,
+    output,
+):
+    """
+    Systematics maps on some pixels, for each detector ``d`` and pixel ``p``:
+
+        ``output[d, p] = maps[d, pixel_patch[p]] + sum_t parameters[t, d] * templates[t, pixel_patch[p]]``
+
+    ``maps`` (shape ``(n_det, n_pix)``) or ``parameters`` and ``templates`` (shapes
+    ``(n_templates, n_det)`` and ``(n_templates, n_pix)``) may be None. ``maps`` and
+    ``templates`` are conjugated on the fly if ``conjugate_maps`` or ``conjugate_templates``.
+
+    The pixels are processed in parallel, ``output`` being preferably column-major (Fortran
+    order): the layout of ``maps[..., pixel_patch]`` read by ``_numba_spin_convolution_contract``
+    along the detectors.
+    """
+    n_det, n_pix_patch = output.shape
+    has_maps = maps is not None
+    has_templates = templates is not None
+
+    for p in prange(n_pix_patch):
+        pixel = pixel_patch[p]
+        for d in range(n_det):
+            if has_templates:
+                template = templates[0, pixel]
+                if conjugate_templates:
+                    template = np.conj(template)
+                from_templates = parameters[0, d] * template
+                for t in range(1, templates.shape[0]):
+                    template = templates[t, pixel]
+                    if conjugate_templates:
+                        template = np.conj(template)
+                    from_templates += parameters[t, d] * template
+            if has_maps:
+                value = maps[d, pixel]
+                if conjugate_maps:
+                    value = np.conj(value)
+                if has_templates:
+                    value = value + from_templates
+                output[d, p] = value
+            elif has_templates:
+                output[d, p] = from_templates
 
 def get_coupled_spin(reference_spin: int, available_h_n_spin: list[int], available_signal_spins: list[int]) -> list[tuple]:
     r"""
@@ -169,6 +257,32 @@ def get_coupled_spin(reference_spin: int, available_h_n_spin: list[int], availab
         ):
             coupled_spin.append((reference_spin - spin, spin))
     return coupled_spin
+
+
+@jit(nopython=True, parallel=True, cache=True)
+def _numba_sum_detectors_mapmaking_matrix(
+    h_map, 
+    conjugate, 
+    polar_angle_coeff, 
+    polar_efficiency_coeff, 
+    output
+):
+    """
+    Accumulates into output[p] the sum over the detectors d (in their order) of
+    polar_angle_coeff[d] * (h_map[d, p] * polar_efficiency_coeff[d]), with h_map conjugated if conjugate.
+
+    The pixels are processed in blocks in parallel, each block reading the rows of the detectors
+    one after the other, so that h_map is read once without any intermediate array.
+    """
+    n_det, n_pix = h_map.shape
+    block_size = 1024
+    for block in prange((n_pix + block_size - 1) // block_size):
+        start = block * block_size
+        stop = min(start + block_size, n_pix)
+        for d in range(n_det):
+            for p in range(start, stop):
+                value = np.conj(h_map[d, p]) if conjugate else h_map[d, p]
+                output[p] += polar_angle_coeff[d] * (value * polar_efficiency_coeff[d])
 
 
 def get_row_mapmaking_matrix(
@@ -234,29 +348,26 @@ def get_row_mapmaking_matrix(
         polar_efficiency_coeff = np.ones(h_n_spin_dict[0].shape[0])
 
     def get_h_map(spin):
-        # Sliced before being conjugated when only -spin is stored: only the sliced pixels are copied
+        # Sliced, and whether it is to be conjugated (only -spin is stored), the conjugation being done when summing over the detectors: no conjugated copy
         if spin in h_n_spin_dict:
-            return h_n_spin_dict[spin][slice_to_apply]
-        return np.conj(h_n_spin_dict[-spin][slice_to_apply])
+            return h_n_spin_dict[spin][slice_to_apply], False
+        return h_n_spin_dict[-spin][slice_to_apply], True
 
     mapmaking_matrix_row = None
     for i, spin_name in enumerate(list_spin_input):
-        row = (
-            factor_func(reference_spin)
-            * factor_func(spin_name)
-            * contract(
-                "d...,d...,d...->...",
-                polar_angle_coeff[spin_name - reference_spin],
-                # h_n_spin_dict[spin_name - reference_spin][slice_to_apply],
-                get_h_map(spin_name - reference_spin),
-                polar_efficiency_func(spin_name)
-                * polar_efficiency_func(reference_spin),
-            )
-        )
+        h_map, conjugate = get_h_map(spin_name - reference_spin)
+        polar_angle = polar_angle_coeff[spin_name - reference_spin]
+        polar_efficiency = polar_efficiency_func(spin_name) * polar_efficiency_func(reference_spin)
+
+        row = np.zeros(h_map.shape[1:], dtype=np.result_type(polar_angle, h_map, polar_efficiency))
+
+        _numba_sum_detectors_mapmaking_matrix(h_map, conjugate, polar_angle, polar_efficiency, row)
+
+        row = factor_func(reference_spin) * factor_func(spin_name) * row
+        
         if mapmaking_matrix_row is None:
             mapmaking_matrix_row = np.zeros(np.shape(row) + (len(list_spin_input),), dtype=dtype)
         mapmaking_matrix_row[:, i] = row
-
     return mapmaking_matrix_row
 
 
@@ -653,7 +764,37 @@ def unflatten_CAR_maps(maps_CAR_flatten: enmap.ndmap, original_shape_pixels: tup
     """
     return maps_CAR_flatten.reshape(maps_CAR_flatten.shape[:-1] + original_shape_pixels)
 
+@jit(nopython=True, parallel=True, cache=True)
+def _numba_sum_weighted_hits(hits, weights, output):
+    """
+    ``output[p] += sum_d hits[d, p] * weights[d]``, summed over the detectors in increasing
+    order (as numpy along the first axis), by blocks of pixels read contiguously.
+    """
+    n_det, n_pix = hits.shape
+    block = 1024
+    for b in prange((n_pix + block - 1) // block):
+        for d in range(n_det):
+            for p in range(b * block, min((b + 1) * block, n_pix)):
+                output[p] += hits[d, p] * weights[d]
 
+@jit(nopython=True, parallel=True, cache=True)
+def _numba_multiply_by_normalised_hits(maps, hits, weights, sum_hits, normalise_hits):
+    """
+    Where ``hits[d, p] != 0``, multiply ``maps[d, p]`` by the normalised hits
+    ``hits[d, p] * weights[d] / sum_hits[p]``, or replace ``hits[d, p]`` by them if
+    ``normalise_hits`` (``maps`` being then ignored). np.divide follows the numpy division of
+    complex numbers.
+    """
+    n_det, n_pix = hits.shape
+    for d in prange(n_det):
+        for p in range(n_pix):
+            if hits[d, p] != 0:
+                normalised_hits = np.divide(hits[d, p] * weights[d], sum_hits[p])
+                if normalise_hits:
+                    hits[d, p] = normalised_hits
+                else:
+                    maps[d, p] *= normalised_hits
+ 
 def reweight_hmaps_by_hits(
         h_dictionary: Spin_maps,
         in_place: bool = False,
@@ -717,26 +858,30 @@ def reweight_hmaps_by_hits(
 
     spin_0 = 0 if 0 in h_dictionary.spins else Spin_nm((0, 0))
     logger.info("--Spin 0 in h maps dictionary, re-weighting applied.")
-    cond_non_zero = h_dictionary[spin_0] != 0
 
 
-    weighted_h_0 = h_dictionary[spin_0] * list_weights[..., None]
-    sum_hits = weighted_h_0.sum(axis=0) 
-    weighted_h_0 = (weighted_h_0/sum_hits)[cond_non_zero]
-    
+    hits = h_dictionary_output[spin_0]
+    sum_hits = np.zeros(hits.shape[1:], dtype=np.result_type(hits.dtype, list_weights.dtype))
+    _numba_sum_weighted_hits(hits, list_weights, sum_hits)
 
     h_dictionary_output.total_hits_map = sum_hits
 
     for spin in h_dictionary.spins:
         if spin != spin_0:
-            h_dictionary_output[spin][cond_non_zero] *= weighted_h_0 #(
-            #     weighted_h_0 #/ sum_hits 
-            # )[cond_non_zero]
+            _numba_multiply_by_normalised_hits(
+                maps=h_dictionary_output[spin], 
+                hits=hits, 
+                weights=list_weights, 
+                sum_hits=sum_hits, 
+                normalise_hits=False
+            )
 
-    h_dictionary_output[spin_0][cond_non_zero] = weighted_h_0 # np.where(
-        # cond_non_zero, 
-        # weighted_h_0, #/ sum_hits, 
-        # 0
-    # )
+    _numba_multiply_by_normalised_hits(
+        maps=hits, 
+        hits=hits, 
+        weights=list_weights, 
+        sum_hits=sum_hits, 
+        normalise_hits=True
+    )
     if not in_place:  
         return h_dictionary_output
